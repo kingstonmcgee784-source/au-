@@ -1,0 +1,11 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "propertyhub-dev",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": ["--prefix", "propertyhub", "run", "dev", "--", "--port", "3100"],
+      "port": 3100
+    }
+  ]
+}
