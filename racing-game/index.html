@@ -1,0 +1,488 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Turbo Lap</title>
+<meta name="claude:search" content="Turbo Lap is a top-down arcade racing game played in the browser. Drive a red race car around a twisting circuit against three computer opponents over three laps, using the arrow keys, WASD or on-screen touch buttons. It looks like a bright overhead racetrack with red and white kerbs, trees and a grandstand, with a lap timer, race position and minimap.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Russo+One&family=Barlow:wght@400;600&display=swap" rel="stylesheet">
+<style>
+:root{--red:#d92b2b;--ink:#17181c;--bg:#fff;--panel:#f1f2f4;--yellow:#ffd23f}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Barlow,system-ui,sans-serif;overflow-x:clip;color-scheme:light}
+header{background:var(--red);color:#fff;padding:20px 16px 18px}
+.wrap{max-width:1240px;margin:0 auto}
+h1{font:400 clamp(32px,6vw,52px)/1.05 "Russo One",Impact,sans-serif;margin:0}
+header p{margin:6px 0 0}
+.flag{height:14px;background:repeating-conic-gradient(var(--ink) 0 25%,#fff 0 50%) 0 0/14px 14px}
+main{padding:16px 16px 28px}
+#stage{position:relative;max-width:1240px;margin:0 auto;border-radius:14px;overflow:hidden;background:#4f9a3f;width:100%;aspect-ratio:16/10;max-height:80vh}
+@media(max-width:700px){#stage{aspect-ratio:3/4}}
+canvas{display:block;width:100%;height:100%;touch-action:none}
+.hud{position:absolute;top:10px;left:10px;right:150px;display:flex;gap:6px;flex-wrap:wrap;pointer-events:none}
+.chip{background:rgba(23,24,28,.8);color:#fff;border-radius:8px;padding:3px 10px 4px;font:600 13px/1.2 Barlow}
+.chip b{font:400 20px/1.1 "Russo One";display:block}
+#wrong{background:var(--yellow);color:var(--ink)}
+.overlay{position:absolute;inset:0;display:grid;place-items:center;background:rgba(23,24,28,.55);padding:16px}
+.overlay[hidden],#count[hidden],#wrong[hidden]{display:none}
+.card{background:#fff;color:var(--ink);border-radius:14px;padding:20px 22px;max-width:400px;width:100%}
+.card h2{font:400 30px/1.1 "Russo One";margin:0 0 8px}
+.card p{margin:0 0 14px}
+button{font:600 17px Barlow;min-height:44px;padding:0 22px;border:0;border-radius:10px;background:var(--red);color:#fff;cursor:pointer}
+button:focus-visible{outline:3px solid var(--yellow);outline-offset:2px}
+#count{position:absolute;inset:0;display:grid;place-items:center;color:#fff;font:400 min(28vw,150px) "Russo One";text-shadow:0 5px 0 rgba(0,0,0,.35);pointer-events:none}
+.touch{position:absolute;left:0;right:0;bottom:0;display:none;justify-content:space-between;padding:14px;pointer-events:none}
+@media(hover:none) and (pointer:coarse){.touch{display:flex}}
+.touch div{display:flex;gap:12px}
+.touch button{pointer-events:auto;width:72px;height:72px;border-radius:50%;background:rgba(255,255,255,.88);color:var(--ink);font:400 24px "Russo One";padding:0;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+.touch .gas{background:var(--yellow)}
+.touch button.on{transform:scale(.92);background:#fff}
+ol{padding-left:24px;margin:6px 0 16px}
+ol li span{float:right;font-variant-numeric:tabular-nums}
+li.you{color:var(--red);font-weight:600}
+.info{max-width:1240px;margin:20px auto 0;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:16px}
+.info section{background:var(--panel);border-radius:12px;padding:16px 18px}
+.info h3{margin:0 0 6px;font:400 20px "Russo One"}
+.info p{margin:0 0 6px}
+kbd{background:#fff;border:1px solid #c9ccd2;border-bottom-width:3px;border-radius:6px;padding:0 6px;font:600 14px Barlow}
+.big{font:400 36px/1.1 "Russo One";color:var(--red);font-variant-numeric:tabular-nums}
+</style>
+</head>
+<body>
+<header><div class="wrap">
+  <h1>Turbo Lap</h1>
+  <p>Three laps. Four cars. Beat the field to the chequered flag.</p>
+</div></header>
+<div class="flag"></div>
+<main>
+  <div id="stage">
+    <canvas id="cv" aria-label="Race track"></canvas>
+    <div class="hud">
+      <div class="chip">Lap<b id="hLap">1/3</b></div>
+      <div class="chip">Position<b id="hPos">4/4</b></div>
+      <div class="chip">Time<b id="hTime">0:00.0</b></div>
+      <div class="chip">Speed<b id="hSpd">0</b></div>
+      <div class="chip" id="wrong" hidden>Turn around<b>Wrong way</b></div>
+    </div>
+    <div id="count" hidden></div>
+    <div class="touch" aria-hidden="true">
+      <div><button data-k="left">&#9664;</button><button data-k="right">&#9654;</button></div>
+      <div><button data-k="down">&#9660;</button><button class="gas" data-k="up">&#9650;</button></div>
+    </div>
+    <div class="overlay" id="menu">
+      <div class="card" id="menuCard">
+        <h2>Ready to race?</h2>
+        <p>You start at the back of the grid in the red car. Stay on the tarmac: the grass slows you right down.</p>
+        <button id="go">Start race</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="info">
+    <section>
+      <h3>Controls</h3>
+      <p><kbd>&uarr;</kbd> or <kbd>W</kbd> accelerate, <kbd>&darr;</kbd> or <kbd>S</kbd> brake and reverse.</p>
+      <p><kbd>&larr;</kbd> <kbd>&rarr;</kbd> or <kbd>A</kbd> <kbd>D</kbd> steer. <kbd>Enter</kbd> starts a race.</p>
+      <p>On a phone or tablet, use the round buttons on the track.</p>
+    </section>
+    <section>
+      <h3>Your best lap</h3>
+      <div class="big" id="bestLap">No lap yet</div>
+      <p id="bestRace">Finish a race to set a best time.</p>
+    </section>
+    <section>
+      <h3>Racing tips</h3>
+      <p>Lift off before the tight bends. Rivals slow down for corners too, so a clean line beats a fast crash.</p>
+      <p>Cutting across the grass rarely pays.</p>
+    </section>
+  </div>
+</main>
+<div class="flag"></div>
+
+<script>
+{
+const LAPS = 3, ROAD = 150, HALF = ROAD / 2, STEP = 10;
+const $ = id => document.getElementById(id);
+const cv = $('cv'), ctx = cv.getContext('2d'), stage = $('stage');
+
+// ---------- Track ----------
+const ctrl = [[400,300],[1200,250],[1900,300],[2500,450],[2750,850],[2500,1200],[2000,1150],[1650,1350],[1800,1700],[2400,1850],[2600,2200],[2200,2500],[1300,2450],[700,2300],[400,1900],[650,1500],[500,1100],[300,700]];
+const raw = [];
+for (let i = 0; i < ctrl.length; i++) {
+  const m = ctrl.length, p0 = ctrl[(i - 1 + m) % m], p1 = ctrl[i], p2 = ctrl[(i + 1) % m], p3 = ctrl[(i + 2) % m];
+  for (let s = 0; s < 30; s++) {
+    const t = s / 30, t2 = t * t, t3 = t2 * t;
+    raw.push([0, 1].map(j => 0.5 * (2 * p1[j] + (-p0[j] + p2[j]) * t + (2 * p0[j] - 5 * p1[j] + 4 * p2[j] - p3[j]) * t2 + (-p0[j] + 3 * p1[j] - 3 * p2[j] + p3[j]) * t3)));
+  }
+}
+const path = [{x: raw[0][0], y: raw[0][1]}];
+{
+  let need = STEP;
+  for (let i = 0; i < raw.length; i++) {
+    const a = raw[i], b = raw[(i + 1) % raw.length], L = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    let used = 0;
+    while (L - used >= need) {
+      used += need;
+      const t = used / L;
+      path.push({x: a[0] + (b[0] - a[0]) * t, y: a[1] + (b[1] - a[1]) * t});
+      need = STEP;
+    }
+    need -= L - used;
+  }
+  const last = path[path.length - 1];
+  if (Math.hypot(last.x - path[0].x, last.y - path[0].y) < STEP / 2) path.pop();
+  let si = 0;
+  path.forEach((p, i) => { if (Math.hypot(p.x - 820, p.y - 270) < Math.hypot(path[si].x - 820, path[si].y - 270)) si = i; });
+  path.push(...path.splice(0, si));
+}
+const n = path.length;
+path.forEach((p, i) => {
+  const q = path[(i + 1) % n], L = Math.hypot(q.x - p.x, q.y - p.y) || 1;
+  p.dx = (q.x - p.x) / L; p.dy = (q.y - p.y) / L;
+});
+const wrapA = a => Math.atan2(Math.sin(a), Math.cos(a));
+path.forEach((p, i) => {
+  const q = path[(i + 15) % n];
+  p.k = Math.abs(wrapA(Math.atan2(q.dy, q.dx) - Math.atan2(p.dy, p.dx)));
+});
+const road = new Path2D();
+path.forEach((p, i) => i ? road.lineTo(p.x, p.y) : road.moveTo(p.x, p.y));
+road.closePath();
+
+// Scenery, from a fixed seed so the track always looks the same
+let seed = 7;
+const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+const distToRoad = (x, y) => {
+  let best = 1e9;
+  for (let i = 0; i < n; i += 3) best = Math.min(best, Math.hypot(path[i].x - x, path[i].y - y));
+  return best;
+};
+const startP = path[0], stand = {x: startP.x + startP.dy * (HALF + 90), y: startP.y - startP.dx * (HALF + 90), a: Math.atan2(startP.dy, startP.dx)};
+const trees = [];
+for (let i = 0; i < 400 && trees.length < 170; i++) {
+  const x = -200 + rnd() * 3300, y = -200 + rnd() * 3000;
+  if (distToRoad(x, y) > HALF + 110 && Math.hypot(x - stand.x, y - stand.y) > 230) trees.push({x, y, r: 22 + rnd() * 22, s: rnd()});
+}
+
+// ---------- Cars ----------
+const specs = [
+  {name: 'Blaze', color: '#ff8a00', stripe: '#17181c', num: 7, top: 505},
+  {name: 'Comet', color: '#1f6feb', stripe: '#fff', num: 3, top: 495},
+  {name: 'Jade', color: '#12a59a', stripe: '#fff', num: 9, top: 485},
+  {name: 'You', color: '#d92b2b', stripe: '#fff', num: 1, top: 560, me: true},
+];
+const slots = [[n - 8, 36], [n - 8, -36], [n - 22, 36], [n - 22, -36]];
+let cars = [], me, state = 'menu', raceT = 0, countT = -1, lapStart = 0, lastLaps = [];
+const keys = {up: false, down: false, left: false, right: false};
+
+let best = {lap: null, race: null};
+try { best = Object.assign(best, JSON.parse(localStorage.getItem('turbolap-best') || '{}')); } catch (e) {}
+
+function newRace() {
+  cars = specs.map((s, i) => {
+    const [idx, off] = slots[i], p = path[idx];
+    return {...s, x: p.x - p.dy * off, y: p.y + p.dx * off, a: Math.atan2(p.dy, p.dx), v: 0, idx, lap: -1, maxLap: -1, done: false, ft: 0, off, wob: rnd() * 6};
+  });
+  me = cars.find(c => c.me);
+  raceT = 0; lapStart = 0; lastLaps = []; countT = 3.6;
+  cam.x = me.x; cam.y = me.y;
+  state = 'count';
+  $('menu').hidden = true;
+  $('count').hidden = false;
+}
+
+function locate(c) {
+  let bi = c.idx, bd = 1e12;
+  for (let j = -40; j <= 40; j++) {
+    const i = (c.idx + j + n) % n, p = path[i], d = (p.x - c.x) ** 2 + (p.y - c.y) ** 2;
+    if (d < bd) { bd = d; bi = i; }
+  }
+  if (bd > 400 * 400) {
+    for (let i = 0; i < n; i++) {
+      const p = path[i], d = (p.x - c.x) ** 2 + (p.y - c.y) ** 2;
+      if (d < bd) { bd = d; bi = i; }
+    }
+  }
+  const delta = bi - c.idx;
+  if (delta < -n / 2) c.lap++;
+  else if (delta > n / 2) c.lap--;
+  c.idx = bi;
+  c.dist = Math.sqrt(bd);
+  if (c.lap > c.maxLap) {
+    c.maxLap = c.lap;
+    if (c === me && c.lap >= 1) {
+      const t = raceT - lapStart;
+      lapStart = raceT;
+      lastLaps.push(t);
+      if (best.lap == null || t < best.lap) best.lap = t;
+      save();
+    }
+    if (c.lap >= LAPS && !c.done) {
+      c.done = true; c.ft = raceT;
+      if (c === me) finish();
+    }
+  }
+}
+
+const prog = c => c.lap * n + c.idx;
+const standings = () => cars.slice().sort((a, b) =>
+  a.done && b.done ? a.ft - b.ft : a.done ? -1 : b.done ? 1 : prog(b) - prog(a));
+
+function drive(c, dt) {
+  const onRoad = c.dist <= HALF + 6;
+  let cap = onRoad ? c.top : 210;
+  let acc = 0, steer = 0;
+  if (c.me && !c.done) {
+    if (keys.up) acc = c.v < 0 ? 700 : 340 * (1 - 0.4 * c.v / c.top);
+    if (keys.down) acc = c.v > 0 ? -680 : -220;
+    steer = keys.right - keys.left;
+  } else {
+    // Computer driver: aim a little way up the track and slow for bends ahead
+    if (c.done) cap *= 0.55;
+    const look = 9 + Math.floor(Math.max(c.v, 0) / 45);
+    let k = 0;
+    for (let j = 0; j < 30; j += 3) k = Math.max(k, path[(c.idx + look + j) % n].k);
+    const gap = (prog(me) - prog(c)) / n; // gentle catch-up so races stay close
+    const skill = 1 + Math.max(-0.06, Math.min(0.06, gap * 0.12));
+    const want = Math.min(cap, c.top * skill * (1 - Math.min(0.6, k * 0.5)));
+    acc = Math.max(-520, Math.min(330, (want - c.v) * 3));
+    // Pull out to pass a car that is right in front
+    for (const o of cars) {
+      if (o === c) continue;
+      const dx = o.x - c.x, dy = o.y - c.y;
+      const along = dx * Math.cos(c.a) + dy * Math.sin(c.a), lat = -dx * Math.sin(c.a) + dy * Math.cos(c.a);
+      if (along > 0 && along < 120 && Math.abs(lat) < 34 && o.v < c.v + 40) { c.dodge = lat > 0 ? -48 : 48; c.dodgeT = 1.2; }
+    }
+    c.dodgeT = (c.dodgeT || 0) - dt;
+    const t = path[(c.idx + look) % n], off = c.dodgeT > 0 ? c.dodge : c.off * 0.6 + Math.sin(raceT * 0.5 + c.wob) * 18;
+    const tx = t.x - t.dy * off, ty = t.y + t.dx * off;
+    steer = Math.max(-1, Math.min(1, wrapA(Math.atan2(ty - c.y, tx - c.x) - c.a) * 3));
+  }
+  c.v += acc * dt;
+  if (!acc) c.v -= Math.sign(c.v) * Math.min(Math.abs(c.v), 150 * dt);
+  if (c.v > cap) c.v = Math.max(cap, c.v - 650 * dt);
+  if (c.v < -170) c.v = -170;
+  c.a += steer * 2.7 * Math.min(1, Math.abs(c.v) / 170) * Math.sign(c.v) * (onRoad ? 1 : 0.8) * dt;
+  c.x += Math.cos(c.a) * c.v * dt;
+  c.y += Math.sin(c.a) * c.v * dt;
+}
+
+function bump() {
+  for (let i = 0; i < cars.length; i++) for (let j = i + 1; j < cars.length; j++) {
+    const a = cars[i], b = cars[j], dx = b.x - a.x, dy = b.y - a.y, d = Math.hypot(dx, dy);
+    if (d > 0 && d < 36) {
+      const push = (36 - d) / 2, ux = dx / d, uy = dy / d;
+      a.x -= ux * push; a.y -= uy * push; b.x += ux * push; b.y += uy * push;
+      // Only the car running into the other loses speed
+      const aHits = Math.cos(a.a) * ux + Math.sin(a.a) * uy, bHits = -(Math.cos(b.a) * ux + Math.sin(b.a) * uy);
+      if (aHits > 0.5 && a.v > b.v) a.v = Math.max(b.v, a.v * 0.96);
+      if (bHits > 0.5 && b.v > a.v) b.v = Math.max(a.v, b.v * 0.96);
+    }
+  }
+}
+
+function finish() {
+  state = 'done';
+  setTimeout(showResults, 1400);
+}
+
+function showResults() {
+  if (best.race == null || me.ft < best.race) best.race = me.ft;
+  save();
+  const order = standings(), place = order.indexOf(me) + 1;
+  const title = ['You win!', '2nd place', '3rd place', '4th place'][place - 1];
+  $('menuCard').innerHTML = `<h2>${title}</h2>
+    <p>Race time ${fmt(me.ft)}. Laps: ${lastLaps.map(fmt).join(', ')}.</p>
+    <ol>${order.map(c => `<li class="${c.me ? 'you' : ''}">${c.name}<span>${c.done ? fmt(c.ft) : 'still racing'}</span></li>`).join('')}</ol>
+    <button id="go">Race again</button>`;
+  $('go').onclick = newRace;
+  $('menu').hidden = false;
+  $('go').focus();
+}
+
+function fmt(t) {
+  const m = Math.floor(t / 60), s = t - m * 60;
+  return `${m}:${s < 10 ? '0' : ''}${s.toFixed(1)}`;
+}
+
+function save() {
+  try { localStorage.setItem('turbolap-best', JSON.stringify(best)); } catch (e) {}
+  $('bestLap').textContent = best.lap == null ? 'No lap yet' : fmt(best.lap);
+  $('bestRace').textContent = best.race == null ? 'Finish a race to set a best time.' : `Best race: ${fmt(best.race)}`;
+}
+
+// ---------- Drawing ----------
+const cam = {x: path[0].x, y: path[0].y};
+let dpr = 1;
+
+function rr(x, y, w, h, r) {
+  ctx.beginPath();
+  if (ctx.roundRect) ctx.roundRect(x, y, w, h, r); else ctx.rect(x, y, w, h);
+  ctx.fill();
+}
+
+function drawCar(c) {
+  ctx.save();
+  ctx.translate(c.x, c.y);
+  ctx.rotate(c.a);
+  ctx.fillStyle = 'rgba(0,0,0,.28)'; rr(-21, -9, 46, 24, 8);
+  ctx.fillStyle = '#111';
+  for (const [wx, wy] of [[-15, -14], [9, -14], [-15, 9], [9, 9]]) rr(wx, wy, 11, 5, 2);
+  ctx.fillStyle = c.color; rr(-23, -11, 46, 22, 8);
+  ctx.fillStyle = c.stripe; ctx.fillRect(-23, -2.5, 46, 5);
+  ctx.fillStyle = 'rgba(20,30,45,.85)'; rr(3, -8, 9, 16, 3);
+  ctx.fillStyle = 'rgba(0,0,0,.35)'; ctx.fillRect(-25, -12, 4, 24);
+  ctx.fillStyle = '#fff';
+  ctx.beginPath(); ctx.arc(-9, 0, 6.5, 0, 7); ctx.fill();
+  ctx.rotate(-c.a);
+  ctx.fillStyle = '#17181c';
+  ctx.font = '400 9px "Russo One",sans-serif';
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.fillText(c.num, -9 * Math.cos(c.a), -9 * Math.sin(c.a) + 0.5);
+  ctx.restore();
+  if (c.me) {
+    ctx.fillStyle = '#ffd23f';
+    ctx.beginPath(); ctx.moveTo(c.x, c.y - 26); ctx.lineTo(c.x - 7, c.y - 38); ctx.lineTo(c.x + 7, c.y - 38); ctx.fill();
+  }
+}
+
+function draw() {
+  const w = cv.width, h = cv.height;
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.fillStyle = '#4f9a3f'; ctx.fillRect(0, 0, w, h);
+  const z = Math.min(w, h) / 720;
+  ctx.setTransform(z, 0, 0, z, w / 2 - cam.x * z, h / 2 - cam.y * z);
+
+  ctx.fillStyle = '#58a447';
+  for (let x = -1200; x < 4200; x += 240) ctx.fillRect(x, -1200, 120, 5000);
+
+  ctx.lineJoin = 'round'; ctx.lineCap = 'round';
+  ctx.strokeStyle = '#e2c992'; ctx.lineWidth = ROAD + 70; ctx.stroke(road);
+  ctx.strokeStyle = '#fff'; ctx.lineWidth = ROAD + 18; ctx.stroke(road);
+  ctx.setLineDash([28, 28]); ctx.strokeStyle = '#d92b2b'; ctx.stroke(road);
+  ctx.setLineDash([]); ctx.strokeStyle = '#55585f'; ctx.lineWidth = ROAD; ctx.stroke(road);
+  ctx.setLineDash([26, 34]); ctx.strokeStyle = 'rgba(255,255,255,.55)'; ctx.lineWidth = 4; ctx.stroke(road);
+  ctx.setLineDash([]);
+
+  // Start / finish line
+  ctx.save();
+  ctx.translate(startP.x, startP.y);
+  ctx.rotate(Math.atan2(startP.dy, startP.dx));
+  const sq = 10;
+  for (let r = 0; r < 2; r++) for (let i = 0; i < ROAD / sq; i++) {
+    ctx.fillStyle = (i + r) % 2 ? '#17181c' : '#fff';
+    ctx.fillRect(r * sq - sq, -HALF + i * sq, sq, sq);
+  }
+  ctx.restore();
+
+  // Grandstand
+  ctx.save();
+  ctx.translate(stand.x, stand.y); ctx.rotate(stand.a);
+  ctx.fillStyle = 'rgba(0,0,0,.25)'; ctx.fillRect(-150, -20, 310, 60);
+  ctx.fillStyle = '#9aa0a8'; ctx.fillRect(-160, -30, 320, 56);
+  const crowd = ['#d92b2b', '#ffd23f', '#1f6feb', '#fff', '#12a59a', '#ff8a00'];
+  for (let r = 0; r < 3; r++) for (let i = 0; i < 30; i++) {
+    ctx.fillStyle = crowd[(i * 7 + r * 3) % crowd.length];
+    ctx.beginPath(); ctx.arc(-148 + i * 10.2, -18 + r * 15, 3.6, 0, 7); ctx.fill();
+  }
+  ctx.fillStyle = '#d92b2b'; ctx.fillRect(-160, -38, 320, 8);
+  ctx.restore();
+
+  const viewR = Math.hypot(w, h) / z / 2 + 60;
+  for (const t of trees) {
+    if (Math.abs(t.x - cam.x) > viewR || Math.abs(t.y - cam.y) > viewR) continue;
+    ctx.fillStyle = 'rgba(0,0,0,.22)'; ctx.beginPath(); ctx.arc(t.x + 8, t.y + 10, t.r, 0, 7); ctx.fill();
+    ctx.fillStyle = t.s > 0.5 ? '#2f7a2e' : '#3b8a34'; ctx.beginPath(); ctx.arc(t.x, t.y, t.r, 0, 7); ctx.fill();
+    ctx.fillStyle = 'rgba(255,255,255,.12)'; ctx.beginPath(); ctx.arc(t.x - t.r * 0.3, t.y - t.r * 0.3, t.r * 0.45, 0, 7); ctx.fill();
+  }
+  for (const c of cars) drawCar(c);
+
+  // Minimap
+  const mm = 130 * dpr, pad = 10 * dpr, s = mm / 3200, ox = w - mm - pad, oy = pad;
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.fillStyle = 'rgba(23,24,28,.72)'; rr(ox - 6 * dpr, oy - 6 * dpr, mm + 12 * dpr, mm * 0.9 + 12 * dpr, 8 * dpr);
+  ctx.setTransform(s, 0, 0, s, ox + 100 * s, oy + 60 * s);
+  ctx.strokeStyle = '#fff'; ctx.lineWidth = 60; ctx.stroke(road);
+  for (const c of cars) {
+    ctx.fillStyle = c.color;
+    ctx.beginPath(); ctx.arc(c.x, c.y, c.me ? 120 : 90, 0, 7); ctx.fill();
+  }
+}
+
+function hud() {
+  const order = standings();
+  $('hLap').textContent = `${Math.max(1, Math.min(LAPS, me.lap + 1))}/${LAPS}`;
+  $('hPos').textContent = `${order.indexOf(me) + 1}/${cars.length}`;
+  $('hTime').textContent = fmt(raceT);
+  $('hSpd').textContent = Math.round(Math.abs(me.v) * 0.36);
+  const p = path[me.idx];
+  $('wrong').hidden = !(state === 'race' && me.v > 60 && Math.cos(me.a - Math.atan2(p.dy, p.dx)) < -0.5);
+}
+
+// ---------- Loop ----------
+let last = performance.now();
+function frame(now) {
+  const dt = Math.min(0.05, (now - last) / 1000);
+  last = now;
+  if (state !== 'menu' && countT > -0.4) {
+    countT -= dt;
+    if (state === 'count' && countT <= 0.6) state = 'race';
+    $('count').textContent = countT > 0.6 ? Math.ceil(countT - 0.6) : 'GO!';
+    $('count').hidden = countT <= -0.4;
+  }
+  if (state === 'race' || state === 'done') {
+    if (state === 'race') raceT += dt;
+    for (const c of cars) { drive(c, dt); locate(c); }
+    bump();
+  }
+  if (cars.length) {
+    const lead = Math.max(0, me.v) * 0.35;
+    const f = Math.min(1, dt * 4);
+    cam.x += (me.x + Math.cos(me.a) * lead - cam.x) * f;
+    cam.y += (me.y + Math.sin(me.a) * lead - cam.y) * f;
+    hud();
+  }
+  draw();
+  requestAnimationFrame(frame);
+}
+
+function resize() {
+  dpr = Math.min(2, window.devicePixelRatio || 1);
+  cv.width = Math.round(stage.clientWidth * dpr);
+  cv.height = Math.round(stage.clientHeight * dpr);
+}
+const ro = new ResizeObserver(resize);
+ro.observe(stage);
+resize();
+
+// ---------- Input ----------
+const keyMap = {ArrowUp: 'up', KeyW: 'up', ArrowDown: 'down', KeyS: 'down', ArrowLeft: 'left', KeyA: 'left', ArrowRight: 'right', KeyD: 'right'};
+addEventListener('keydown', e => {
+  const k = keyMap[e.code];
+  if (k) { keys[k] = true; if (state !== 'menu') e.preventDefault(); }
+  if (e.code === 'Enter' && !$('menu').hidden) { e.preventDefault(); newRace(); }
+});
+addEventListener('keyup', e => { const k = keyMap[e.code]; if (k) keys[k] = false; });
+addEventListener('blur', () => { for (const k in keys) keys[k] = false; });
+for (const b of document.querySelectorAll('.touch button')) {
+  const set = v => e => { e.preventDefault(); keys[b.dataset.k] = v; b.classList.toggle('on', v); };
+  b.addEventListener('pointerdown', set(true));
+  for (const ev of ['pointerup', 'pointercancel', 'pointerleave']) b.addEventListener(ev, set(false));
+  b.addEventListener('contextmenu', e => e.preventDefault());
+}
+$('go').onclick = newRace;
+
+// Keep best times across page updates
+function start(d) {
+  if (d && d.best) best = Object.assign(best, d.best);
+  save();
+  requestAnimationFrame(frame);
+}
+window.claude?.hot?.snapshot?.(() => ({best}));
+window.claude?.hot?.ready ? window.claude.hot.ready(start) : start(window.claude?.hot?.data ?? {});
+}
+</script>
+</body>
+</html>
